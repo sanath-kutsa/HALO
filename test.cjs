@@ -1,35 +1,57 @@
-// Lightweight DOM doubles for the offline dashboard. Run with node test.cjs.
+// Run from the repository root with node test.cjs. DOM doubles test logic, not layout.
 const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const nodes = {};
-function getElementById(id) {
-  return nodes[id] ??= {style:{}, value:id==='period'?'60':'',
-    showModal(){this.open=true}, close(){this.open=false}};
+const input = new Proxy({}, {get:(obj,k)=>obj[k]??={}});
+function node(id){
+  return nodes[id]??={value:id==='period'?'60':'17',selectedIndex:0,
+    focus(){}, setAttribute(){}, parentNode:{setAttribute(){}}, elements:input,
+    querySelectorAll(){return []},innerHTML:''};
 }
-const form = {elements:new Proxy({}, {get:(obj,k)=>obj[k]??={}})};
-const ctx = vm.createContext({document:{getElementById,querySelector:id=>
-  id==='form'?form:getElementById(id)}});
-for(const file of ['model.js','app.js']) vm.runInContext(fs.readFileSync(file,'utf8'),ctx);
-for(const [name,status] of [
-  ['Usual activity','Routine activity'],['Night bed exit','Check-in alert'],
-  ['Tilt and stillness','Check-in alert'],['SOS button','SOS activated']
-]){
-  ctx.controls();
-  nodes.preset.value=name;
-  nodes.preset.onchange({target:nodes.preset});
-  form.onsubmit({preventDefault(){}});
-  console.log(name,nodes.score.textContent,nodes.status.textContent);
-  assert.equal(nodes.status.textContent,status);
-  assert.equal(nodes.hero.className.includes("night"),name==="Night bed exit");
-  assert.equal(nodes.hero.className.includes("alert"),name!=="Usual activity");
-  ctx.explain();
-  assert.match(nodes.panel.innerHTML,/logistic regression/i);
-  ctx.historyView();
-  assert.ok(nodes.panel.innerHTML.includes(name));
+const document={querySelectorAll(){return []},documentElement:{dataset:{}},getElementById(id){
+  return ['page','links','theme'].includes(id)||node('page').innerHTML.includes('id="'+id+'"')?node(id):null;
+}};
+let pending;
+const ctx=vm.createContext({document,window:{},location:{hash:'#home'},scrollTo(){},
+  localStorage:{getItem(){},setItem(){}},matchMedia:()=>({matches:false}),
+  setInterval(){},setTimeout(fn){pending=fn},clearTimeout(){pending=null}});
+const run=code=>vm.runInContext(code,ctx);
+for(const f of ['model.js','engine.js','app.js'])run(fs.readFileSync(f,'utf8'));
+for(const [x,p] of require('./parity.json'))assert.ok(Math.abs(ctx.probability(x)-p)<1e-7);
+assert.deepEqual([8,14,22].map(ctx.greeting),['Good morning','Good afternoon','Good evening']);
+function visit(route){
+  ctx.location.hash='#'+route;
+  ctx.window.onhashchange();
+  assert.equal(run('route'),route);
+  assert.doesNotMatch(nodes.page.innerHTML,/undefined|NaN|<dialog/);
 }
-nodes.period.value='15';
-nodes.period.onchange();
-assert.match(nodes.plot.innerHTML,/15 min/);
-assert.doesNotMatch(nodes.plot.innerHTML,/NaN/);
-
+for(const theme of ['light','dark']){
+  nodes.theme.onclick();
+  assert.equal(document.documentElement.dataset.theme,theme);
+  for(const key of run('Object.keys(titles)'))visit(key);
+}
+for(const [name,score,target] of [['Usual activity',7,'weather'],['Night bed exit',58,'weather'],
+    ['Tilt and stillness',69,'alert'],['SOS button',7,'alert']]){
+  visit('lab');
+  const selected={dataset:{preset:name},setAttribute(){}};
+  nodes.sim.querySelectorAll=()=>[selected];
+  ctx.setupLab();
+  selected.onclick();
+  nodes.sim.onsubmit({preventDefault(){}});
+  assert.match(nodes.page.innerHTML,/Combining/);
+  pending();
+  assert.equal(ctx.location.hash,target);
+  visit(target);
+  assert.equal(run('predict(state).score'),score);
+  if(target==='alert'){
+    if(name==='SOS button'){run('deadline=0;tick()');assert.equal(run('alertState'),'elapsed')}
+    ctx.resolveAlert();
+    assert.equal(run('alertState'),'resolved');
+  }
+}
+visit('map');nodes.filter.selectedIndex=2;ctx.roomInfo(2);
+assert.equal(nodes.r2.textContent,2);
+visit('rhythm');nodes.hour.value='2';ctx.compareHour();assert.match(nodes.compare.innerHTML,/16 min/);
+visit('pulse');nodes.period.value='15';ctx.chart();assert.match(nodes.plot.innerHTML,/15 min/);
+console.log('Passed',run('Object.keys(titles).length'),'routes in both themes, 64 parity cases, greetings, scenarios, alerts, map, rhythm and pulse.');

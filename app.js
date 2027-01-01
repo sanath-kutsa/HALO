@@ -7,65 +7,6 @@ const presets = {
   'Tilt and stillness':{...normal,tilt:true,motion:false,pulse:104},
   'SOS button':{...normal,sos:true}
 };
-const activities = [];
-function record(text, minutes=0){
-  const stamp = new Date(Date.now()-minutes*60000).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
-  activities.unshift('<div class="event"><time>'+stamp+'</time>'+text+'</div>');
-}
-record('Room monitor initialized',18);
-record('Wristband connected to simulator',16);
-record('Demo baseline set to 70 bpm',14);
-
-function predict(s){
-  const dark = s.light < 25;
-  const features = [Math.abs(s.pulse-s.baseline)/10,+s.tilt,s.tilt*!s.motion,
-    dark*s.motion,+s.exit,s.exit*dark,s.door*dark];
-  const names = ['Pulse deviation','Wrist tilt','Tilt without motion','Motion in dim light',
-    'Bed exit','Bed exit in dim light','Open door in dim light'];
-  const terms = features.map((x,i)=>({name:names[i],value:x*model.weights[i]}));
-  const logit = terms.reduce((v,t)=>v+t.value,model.bias);
-  return {score:Math.round(100/(1+Math.exp(-logit))),terms:terms.filter(t=>t.value).sort((a,b)=>b.value-a.value)};
-}
-function show(html){
-  $('panel').innerHTML=html;
-  if(!$('modal').open) $('modal').showModal();
-  $('modal').scrollTop=0;
-}
-function historyView(){
-  show('<h3>Activity log</h3><p>Simulated session · newest first</p>'+activities.join(''));
-}
-function explain(){
-  const {score,terms}=predict(state);
-  show('<h3>Model insights</h3><p>Logistic regression · '+score+'/100</p>'+
-    '<p>Each active signal adds to the starting log-odds of '+model.bias.toFixed(2)+'. Larger values have more influence.</p>'+
-    (terms.map(t=>'<label>'+t.name+'<span>+'+t.value.toFixed(2)+'</span></label>').join('')||'No active signals.')+
-    '<p>Below 25 is routine, 25–59 prompts review and 60+ triggers a demo alert. SOS overrides the status independently.</p><p>Trained on synthetic check-in labels. This score does not predict actual falls. Temperature is displayed only.</p>');
-}
-function controls(){
-  const numbers = [['pulse','Pulse (bpm)',40,180],['baseline','Typical pulse (bpm)',50,110],
-    ['temp','Room temperature (°C)',0,55],['light','Light level (%)',0,100]];
-  const flags = {motion:'Room motion',tilt:'Wrist tilted',exit:'Bed exit',door:'Door open',sos:'SOS pressed'};
-  show('<h3>Sensor simulator</h3><p>Choose a scenario or adjust the readings.</p><form><label>Scenario<select id="preset"><option value="">Custom</option>'+
-    Object.keys(presets).map(k=>'<option>'+k+'</option>').join('')+'</select></label>'+
-    numbers.map(([k,name,min,max])=>`<label>${name}<input required name="${k}" type="number" min="${min}" max="${max}"></label>`).join('')+
-    Object.entries(flags).map(([k,name])=>`<label>${name}<input name="${k}" type="checkbox"></label>`).join('')+
-    '<button class="primary">Apply readings</button></form>');
-  const form=document.querySelector('form');
-  function fill(s){
-    numbers.forEach(([k])=>form.elements[k].value=s[k]);
-    Object.keys(flags).forEach(k=>form.elements[k].checked=s[k]);
-  }
-  fill(state);
-  $('preset').onchange=e=>fill(presets[e.target.value]||state);
-  form.oninput=e=>{if(e.target.id!=='preset') $('preset').value=''};
-  form.onsubmit=e=>{
-    e.preventDefault();
-    numbers.forEach(([k])=>state[k]=Number(form.elements[k].value));
-    Object.keys(flags).forEach(k=>state[k]=form.elements[k].checked);
-    $('modal').close();
-    render($('preset').value||'Custom readings');
-  };
-}
 function chart(){
   const n=Number($('period').value);
   const data=Array.from({length:n},(_,i)=>{
@@ -89,27 +30,235 @@ function chart(){
     <circle cx="500" cy="${y(state.pulse)}" r="6" fill="#ffac90" stroke="#ffe2d6" stroke-width="3"/></svg>
     <div class="ticks"><span>−${n} min</span><span>−${n*2/3} min</span><span>−${n/3} min</span><span>Now</span></div>`;
 }
-function device(name,path,lines){
-  return `<div class="device"><div class="icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="${path}"/></svg></div><div><strong>${name}</strong>${lines}</div></div>`;
+const titles={home:'Overview',weather:'Stability weather',rhythm:'Rhythm ring',map:'Home hotspots',
+  activity:'Activity log',insights:'Model insights',lab:'Simulator',band:'Safety wristband',
+  room:'Room monitor',pulse:'Heart rate',elder:'Elder mode',alert:'Check-in',about:'About HALO',
+  terms:'Terms & conditions',disclaimer:'Disclaimer',copyright:'Copyright'};
+const icons={
+  home:'M3 10L12 3L21 10V21H15V14H9V21H3Z',
+  rhythm:'M2 12H6L9 4L14 20L17 12H22',
+  map:'M3 5L9 3L15 5L21 3V19L15 21L9 19L3 21ZM9 3V19M15 5V21',
+  activity:'M4 7A9 9 0 1 1 3 15M4 2V8H10M12 7V12L16 14',
+  lab:'M8 3H16M10 3V10L4 20H20L14 10V3M8 14H16',
+  band:'M6 6H18V18H6ZM8 6L9 2H15L16 6M8 18L9 22H15L16 18M7 12H10L12 9L14 14L15 12H17',
+  room:'M2 11L12 3L22 11M5 9V21H19V9M10 21V14H14V21',
+  moon:'M21 14A9 9 0 0 1 10 3A9 9 0 1 0 21 14Z',
+  sun:'M17 12A5 5 0 1 1 7 12A5 5 0 1 1 17 12M12 1V4M12 20V23M1 12H4M20 12H23M4 4L6 6M18 18L20 20M4 20L6 18M18 6L20 4'
+};
+const icon=k=>`<svg aria-hidden="true" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="${icons[k]}"/></svg>`;
+const link=(k,name=titles[k],cls='action')=>`<a class="${cls}" href="#${k}">${name} <span>↗</span></a>`;
+const card=(title,html)=>`<article><h3>${title}</h3>${html}</article>`;
+const pair=(a,b)=>`<div class="pair"><span>${a}</span><strong>${b}</strong></div>`;
+const grid=(a,b)=>`<div class="grid">${a}${b}</div>`;
+const now=()=>new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+const log=[];
+let timer, deadline=0, alertState='', route='',previous=null;
+function record(text){log.unshift({time:now(),text})}
+record('Demo session started');
+function events(n=log.length){
+  return log.slice(0,n).map(e=>`<div class="event"><time>${e.time}</time>${e.text}</div>`).join('');
 }
-function render(source){
-  const s=state,{score,terms}=predict(s);
-  $('score').textContent=score;
-  $('hero').className = [s.light < 25 ? 'night' : '', s.sos || score >= 60 ? 'alert' : score >= 25 ? 'review' : ''].join(' ');
-  document.querySelector('.ring').style.background=`conic-gradient(var(--signal) ${score}%,#ffffff25 0)`;
-  $('status').textContent=s.sos?'SOS activated':score>=60?'Check-in alert':score>=25?'Review readings':'Routine activity';
-  $('summary').textContent=s.sos?'Manual SOS overrides the model. Demo only.':
-    score<25?'Low check-in score across both devices.':terms.slice(0,2).map(t=>t.name).join(' · ');
-  $('bpm').textContent=s.pulse;
-  $('base').textContent='Baseline '+s.baseline+' bpm';
-  $('devices').innerHTML=device('Safety wristband','M6 6H18V18H6Z M8 6L9 2H15L16 6M8 18L9 22H15L16 18M7 12H10L12 9L14 14L15 12H17',
-    `${s.pulse} bpm · ${s.tilt?'Tilt detected':'No tilt'}<br>SOS ${s.sos?'active':'idle'}`)+
-    device('Room monitor','M2 11L12 3L22 11M5 9V21H19V9M10 21V14H14V21',
-    `${s.temp}°C · ${s.light}% light · ${s.motion?'Motion':'Still'}<br>${s.exit?'Bed exit':'No bed exit'} · Door ${s.door?'open':'closed'}`);
-  chart();
-  record(source+' · '+$('status').textContent+' · '+score+'/100');
-  $('recent').innerHTML=activities.slice(0,3).join('');
+function theme(value){
+  document.documentElement.dataset.theme=value;
+  $('theme').innerHTML=icon(value==='dark'?'sun':'moon');
+  $('theme').title='Switch to '+(value==='dark'?'light':'dark')+' theme';
+  $('theme').setAttribute('aria-label',$('theme').title);
+  try{localStorage.setItem('halo-theme',value)}catch{}
 }
-$('period').onchange=chart;
-render('Usual activity');
-
+let initial=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';
+try{initial=localStorage.getItem('halo-theme')||initial}catch{}
+theme(initial);
+$('theme').onclick=()=>theme(document.documentElement.dataset.theme==='dark'?'light':'dark');
+function weatherArt(level) {
+  if(!level)return '';
+  const rain=Array.from({length:22},(_,i)=>
+    `<path d="M${(i*73)%370+15} ${(i*37)%125+30}l-6 13"/>`).join('');
+  return `<svg class="sky" aria-hidden="true" viewBox="0 0 400 180">
+    ${level===2?`<g stroke="#eeeaff" opacity=".65">${rain}</g>`:
+    '<path d="M92 65h84a12 12 0 1 0-12-12M123 76h104a9 9 0 1 1-9 9M260 45h55a9 9 0 1 0-9-9" fill="none" stroke="#fff" stroke-width="2"/>'}
+  </svg>`;
+}
+function hero(){
+  const {score,level}=predict(state);
+  return `<section class="hero ${state.light<25?'night':''} ${state.sos||level===2?'alert':level?'review':''}">
+   <div class="scene" aria-hidden="true">${weatherArt(level)}</div>
+   <div class="ring" style="--score:${score}%"><div><b>${score}</b><small>OUT OF 100</small></div></div>
+   <div class="copy"><span>Stability weather</span><h2>${state.sos?'Manual SOS':['Clear','Breezy','Stormy'][level]}</h2>
+   <div>${state.sos?'SOS overrides the score.':['Routine activity','Review the readings','Check-in requested'][level]} · 5 min simulation</div>
+   ${link(route==='home'?'weather':'insights','Why this score?')}</div>
+   <span class="badge">Simulation</span></section>`;
+}
+function pulse(){
+  return `<article><div class="row"><h3>${route==='pulse'?'Pulse history':link('pulse','<em>♥</em> Heart rate','title')}</h3><select aria-label="Chart window" id="period"><option value="60">Last hour</option><option value="15">Last 15 min</option></select></div>
+  <p><b>${state.pulse}</b> bpm · Baseline ${state.baseline} bpm</p><div id="plot"></div></article>`;
+}
+function device(k,lines){
+  return `<a class="device" href="#${k}"><span class="icon">${icon(k)}</span><div><strong>${titles[k]} ↗</strong>${lines}</div></a>`;
+}
+function overview(){
+  const s=state;
+  return hero()+grid(pulse(),card('Your devices',
+    device('band',`${s.pulse} bpm · ${s.tilt?'Tilt detected':'No tilt'} · SOS ${s.sos?'on':'idle'}`)+
+    device('room',`${s.temp}°C · ${s.light}% light · ${s.motion?'Motion':'Still'}<br>${s.exit?'Bed exit':'No bed exit'} · Door ${s.door?'open':'closed'}`)))+
+    '<div class="shortcuts">'+['rhythm','map','insights','elder'].map(k=>link(k,icon(icons[k]?k:k==='elder'?'sun':'lab')+titles[k])).join('')+'</div>'+
+    card('Recent activity',events(3)+link('activity','All events'));
+}
+function reasons(){
+  const {score,terms}=predict(state);
+  return card('What changes the score?',
+    '<p>Each row changes one reading and holds the others fixed. Scores can move together, so these differences don’t add up.</p>'+
+    (terms.map(t=>pair(t.name,(t.delta>0?'+':'')+t.delta+' points')).join('')||'<p>All signals match the reference settings.</p>')+
+    pair('Current score',score+'/100')+(previous!==null?pair('Previous run',previous+'/100'):'')+link('lab','Try another scenario'));
+}
+function insights(){
+  return grid(reasons(),card('Inside the model',`<p>54 shallow decision trees estimate whether a simulated check-in occurs in the next five minutes. They use pulse deviation, tilt, motion, light, bed exit and door state.</p>
+  <p>Scores under 25 are clear, 25–59 are breezy and 60+ are stormy. Manual SOS bypasses scoring.</p>
+  <small>Held-out synthetic profiles</small>
+  ${Object.entries(model.metrics).map(([k,v])=>pair(k,v[0]+' AUROC')).join('')}
+  <p>160 simulated profiles for training, 40 for testing. These results cannot establish real fall risk.</p>`));
+}
+function details(k){
+  const s=state;
+  if(k==='pulse') return grid(pulse(),card('Pulse comparison',pair('Difference from baseline',Math.abs(s.pulse-s.baseline)+' bpm')+'<p>Only the last point uses your simulator input. Earlier points are an illustrative trace.</p>'+link('lab','Adjust pulse')));
+  const band=k==='band';
+  return grid(card(band?'Wrist signals':'Room signals',band?
+    pair('Pulse',s.pulse+' bpm')+pair('Usual pulse',s.baseline+' bpm')+pair('Tilt',s.tilt?'Detected':'Upright')+pair('SOS',s.sos?'Pressed':'Idle')+link('pulse'):
+    pair('Light',s.light+'%')+pair('Temperature',s.temp+'°C')+pair('PIR motion',s.motion?'Detected':'Still')+pair('Bed exit',s.exit?'Yes':'No')+pair('Door',s.door?'Open':'Closed')+link('map')),
+    card(band?'Wristband simulator':'Room simulator','<div class="bigIcon">'+icon(k)+'</div><p>'+(band?'The dial represents pulse. The tilt switch and SOS button supply separate signals.':'Below 25% light the model switches to dim conditions. Temperature is shown for context only.')+'</p>'+link('lab','Edit readings')));
+}
+const usual=[2,2,1,2,1,3,12,25,35,18,30,22,16,10,8,18,34,43,33,20,14,9,4,2];
+const sample=[3,2,17,1,2,4,15,31,30,15,28,19,13,9,6,20,18,22,31,18,10,7,4,1];
+function rhythm(){
+  const rings=[usual,sample].map((data,j)=>data.map((v,h)=>
+    `<rect x="146" y="${42+j*50-v*.8}" height="${v*.8+5}" width="8" rx="4" transform="rotate(${h*15} 150 150)" fill="var(--${j?Math.abs(v-usual[h])>12?'peach':'mint':'violet'})"/>`).join('')).join('');
+  return grid(card('24 hours of movement',`<svg class="dial" viewBox="0 0 300 300" role="img" aria-label="Outer ring is usual activity and inner ring shows sample minutes"><circle cx="150" cy="150" r="103" fill="none" stroke="var(--line)"/>${rings}<text x="150" y="156" fill="currentColor" text-anchor="middle" id="hourLabel"></text></svg>`),
+    card('Compare an hour','<p>Illustrative day · Violet shows the usual pattern. Mint shows sample activity. Peach marks a difference over 12 minutes.</p><label>Hour <input id="hour" type="range" min="0" max="23" value="17"></label><div id="compare"></div>'+link('activity')));
+}
+function compareHour(){
+  const h=+$('hour').value;
+  $('hourLabel').textContent=String(h).padStart(2,'0')+':00';
+  $('compare').innerHTML=pair('Usual activity',usual[h]+' min')+pair('Sample activity',sample[h]+' min')+pair('Difference',sample[h]-usual[h]+' min');
+}
+const rooms=['Bedroom','Hall','Bathroom','Living room'];
+const incidents=[[0,2,8],[0,4,15],[1,8,55],[1,22,14],[2,3,16],[2,7,65],[2,23,10],[3,15,78]];
+function hotspots(){
+  return grid(card('Sample floor plan','<div class="floor">'+rooms.map((r,i)=>`<button onclick="roomInfo(${i})">${r}<b id="r${i}"></b></button>`).join('')+'</div>'),
+   card('Near-fall examples','<p>Fictional week of room events, separate from the single monitor. Select a room to see its events.</p><label>Filter <select id="filter"><option>All hours</option><option>Night</option><option>Dim light</option></select></label><div id="roomInfo"></div>'+link('room')));
+}
+let selectedRoom=0;
+function roomInfo(i){
+  selectedRoom=i;
+  const rows=incidents.filter(([,h,l])=>[true,h<6||h>=18,l<25][$('filter').selectedIndex]);
+  rooms.forEach((r,j)=>{
+    $('r'+j).textContent=rows.filter(row=>row[0]===j).length;
+    $('r'+j).parentNode.setAttribute('aria-pressed',i===j);
+  });
+  $('roomInfo').innerHTML='<h3>'+rooms[i]+'</h3>'+(rows.filter(row=>row[0]===i).map(([,h,l])=>pair(h+':00',l+'% light')).join('')||'<p>No matching examples.</p>');
+}
+const fields=[['pulse','Pulse (bpm)',40,180],['baseline','Typical pulse (bpm)',50,110],
+    ['temp','Room temperature (°C)',0,55],['light','Light level (%)',0,100]];
+const flags={motion:'Room motion',tilt:'Wrist tilted',exit:'Bed exit',door:'Door open',sos:'SOS pressed'};
+function lab(){
+  return `<form id="sim"><div class="shortcuts">${Object.keys(presets).map(k=>`<button type="button" data-preset="${k}">${k}</button>`).join('')}</div>`+
+    grid(card('Adjust readings',fields.map(([k,n,min,max])=>`<label>${n}<input required name="${k}" type="number" min="${min}" max="${max}"></label>`).join('')+
+      '<button type="button" id="lightSwitch">Toggle night-light</button>'),
+      card('Sensor switches',Object.entries(flags).map(([k,n])=>`<label>${n}<input name="${k}" type="checkbox"></label>`).join('')))+
+    '<button class="primary run">Run prediction →</button></form>';
+}
+function setupLab(){
+  const form=$('sim');
+  let name='Custom readings';
+  function fill(s){
+    fields.forEach(([k])=>form.elements[k].value=s[k]);
+    Object.keys(flags).forEach(k=>form.elements[k].checked=s[k]);
+  }
+  fill(state);
+  form.oninput=()=>{name='Custom readings';form.querySelectorAll('[data-preset]').forEach(b=>b.setAttribute('aria-pressed','false'))};
+  form.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{
+    form.oninput(); name=b.dataset.preset; b.setAttribute('aria-pressed','true'); fill(presets[name]);
+  });
+  $('lightSwitch').onclick=()=>{form.oninput();form.elements.light.value=+form.elements.light.value<25?65:9};
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const next={};
+    fields.forEach(([k])=>next[k]=Number(form.elements[k].value));
+    Object.keys(flags).forEach(k=>next[k]=form.elements[k].checked);
+    $('page').innerHTML='<div class="scan" role="status"><div class="orb">'+icon('rhythm')+'</div><h2>Combining sensor readings</h2><p>54 trees · Five-minute check-in model</p></div>';
+    const result=predict(next);
+    timer=setTimeout(()=>{
+      previous=predict(state).score;
+      state=next;
+      record(name+' · '+result.score+'/100'+(next.sos?' · Manual SOS':''));
+      alertState=next.sos||result.level===2?'pending':'';
+      deadline=Date.now()+20000;
+      location.hash=alertState?'alert':'weather';
+    },matchMedia('(prefers-reduced-motion: reduce)').matches?0:1450);
+  };
+}
+function resolveAlert(){
+  alertState='resolved'; state.sos=false;
+  record('Check-in acknowledged · I’m OK');
+  draw();
+}
+function checkin(){
+  return '<article class="check"><small>Simulation only</small><h2 id="count"></h2><button class="primary" onclick="resolveAlert()">I’m OK</button><p>No messages are sent.</p></article>';
+}
+function tick(){
+  const remaining=Math.ceil((deadline-Date.now())/1000);
+  if(alertState==='pending'&&remaining<=0){
+    alertState='elapsed';record('Demo countdown ended · No messages sent');draw();return;
+  }
+  if($('count')) $('count').textContent=alertState==='pending'?(state.sos?'SOS':'Check-in')+' · '+remaining+'s':
+    alertState==='elapsed'?'Demo alert elapsed':alertState==='resolved'?'Check-in acknowledged':'No active check-in';
+  if($('greet')) {
+    const text=greeting(new Date().getHours())+', Ravi';
+    if($('greet').textContent!==text)$('greet').textContent=text;
+  }
+}
+const info={
+  about:['How HALO works','HALO stands for Hazard-Anticipating Longitudinal Observer. This student prototype pairs a simulated wristband with a room monitor. Explore the sample day, then test how changing the light or movement changes the score.','Your device clock sets the greeting. Only the theme preference is saved locally. Reloading resets demo readings and activity.'],
+  terms:['Using the demo','Use this educational prototype with fictional inputs. Keep real patient details out of the simulator. It provides no monitoring service or emergency response.','The demo can change or be interrupted. Refreshing clears the active session, including any pending countdown.'],
+  disclaimer:['Simulation limits','HALO has no live sensor connection. Its examples and training data are synthetic. Scores are not clinical assessments or validated predictions of falls.','Do not rely on this website for medical decisions, emergency alerts or supervision. The SOS and check-in controls only update the demo.'],
+  copyright:['© '+new Date().getFullYear()+' HALO project contributors','Original code, interface and landscape artwork are credited to the HALO project contributors. Third-party tools and libraries remain subject to their own licenses.','For reuse questions, contact the project maintainers.']
+};
+function content(){
+  if(Object.hasOwn(info,route)){
+    const [name,a,b]=info[route];
+    return card(name,'<p>'+a+'</p><p>'+b+'</p>'+link('home','Return to overview'));
+  }
+  switch(route){
+    case 'home':return overview();
+    case 'weather':return hero()+grid(reasons(),card('Five-minute outlook','<p>Clear, breezy and stormy describe increasing simulated check-in scores. This snapshot covers one forecast window.</p>'+link('insights','Explore model')+link('alert','Check-in status')));
+    case 'rhythm':return rhythm();
+    case 'map':return hotspots();
+    case 'lab':return lab();
+    case 'activity':return card('This session',events()+link('lab','Simulate an event'));
+    case 'elder':return checkin();
+    case 'alert':return checkin()+reasons();
+    case 'insights':return insights();
+    default:return details(route);
+  }
+}
+function draw(){
+  clearTimeout(timer);
+  const key=location.hash.slice(1);
+  route=Object.hasOwn(titles,key)?key:'home';
+  document.title=titles[route]+' · HALO';
+  $('links').innerHTML=['home','rhythm','map','activity','lab'].map((k,i)=>
+    `<a href="#${k}" class="${route===k?'active':''}">${icon(k)}${['Home','Rhythm','Map','Activity','Simulator'][i]}</a>`).join('');
+  const heading=route==='home'?'<small>'+Intl.DateTimeFormat().resolvedOptions().timeZone+'</small><h1 id="greet"></h1>':
+    '<a href="#home">← Overview</a><h1>'+titles[route]+'</h1>';
+  $('page').innerHTML='<div class="row heading"><div>'+heading+'</div>'+
+    (route==='lab'||route==='elder'?'':link('lab','Simulator','primary'))+'</div>'+
+    (['pending','elapsed'].includes(alertState)&&!['alert','elder'].includes(route)?link('alert','Review demo alert','notice'):'')+content();
+  if($('period')){$('period').onchange=chart;chart()}
+  if(route==='lab')setupLab();
+  document.querySelectorAll('#links a').forEach(a=>{if(a.classList.contains('active'))a.setAttribute('aria-current','page')});
+  if(route==='map'){$('filter').onchange=()=>roomInfo(selectedRoom);roomInfo(selectedRoom)}
+  if(route==='rhythm'){$('hour').oninput=compareHour;compareHour()}
+  tick();
+  $('page').focus({preventScroll:true});scrollTo(0,0);
+}
+window.onhashchange=draw;
+draw();
+setInterval(tick,1000);
