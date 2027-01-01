@@ -45,8 +45,8 @@ for(const theme of ['light','dark']){
   assert.equal(document.documentElement.dataset.theme,theme);
   for(const key of run('Object.keys(titles)'))visit(key);
 }
-for(const [name,score,target] of [['Usual activity',7,'weather'],['Night bed exit',58,'weather'],
-    ['Tilt and stillness',69,'alert'],['SOS button',7,'alert']]){
+for(const [name,score,target] of [['Usual activity',7,'weather'],['Night bed exit',61,'alert'],
+    ['Tilt and stillness',74,'alert'],['Simulated fall',74,'alert'],['SOS button',7,'alert']]){
   visit('lab');
   const selected={dataset:{preset:name},setAttribute(){}};
   nodes.sim.querySelectorAll=()=>[selected];
@@ -82,3 +82,19 @@ enter('<b>Ravi</b>');
 assert.ok(nodes.greet.textContent.endsWith('<b>Ravi</b>'));
 assert.ok(!nodes.page.innerHTML.includes('<b>Ravi</b>'));
 console.log('Demo sign-in, whitespace, session reset and literal text checks passed.');
+
+visit('about');
+assert.match(nodes.page.innerHTML,/Gradient boosting/);
+assert.match(nodes.page.innerHTML,/78.41%/);
+visit('insights');
+assert.match(nodes.page.innerHTML,/75% weight/);
+assert.match(nodes.page.innerHTML,/25% weight/);
+for (const deviation of [0,10.5,30,42,100]) {
+  for(let flags=0;flags<32;flags++){
+    const x=[deviation,...Array.from({length:5},(_,i)=>(flags>>i)&1)];
+    const parts=ctx.components(x);
+    assert.ok(parts.combined>=0 && parts.combined<=1);
+    assert.equal(parts.combined,.75*parts.logistic+.25*parts.trees);
+  }
+}
+console.log('About, Insights and 160 feature combinations passed.');

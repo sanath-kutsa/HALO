@@ -171,12 +171,48 @@ function reasons(){
     (terms.map(t=>pair(t.name,(t.delta>0?'+':'')+t.delta+' points')).join('')||'<p>All signals match the reference settings.</p>')+
     pair('Current score',score+'/100')+(previous!==null?pair('Previous run',previous+'/100'):'')+link('lab','Try another scenario'));
 }
+function modelSummary(){
+  return `<p>HALO combines two estimates of a simulated check-in within five minutes. Logistic regression learns how signals work together, such as leaving bed in a dim room. Gradient boosting uses ${model.trees.length} small decision trees, each correcting earlier errors.</p>
+  <div class="mix" aria-hidden="true"><div style="width:${model.weight*100}%"></div></div>
+  ${pair('Logistic regression',model.weight*100+'% weight')}
+  ${pair('Boosted trees',Math.round(100*(1-model.weight))+'% weight')}
+  <p>We chose these weights by testing five blends across four groups of training profiles and keeping the one with the smallest average squared probability error.</p>`;
+}
+function benchmarks(){
+  const {Original:a,Updated:b}=model.metrics;
+  const pct=v=>(100*v).toFixed(2)+'%';
+  return card('What changed on the test set?',`
+    <p>Original trees → updated blend. Both used the same 8,000 synthetic examples from 40 profiles excluded from training.</p>
+    ${pair('Accuracy at 50%',pct(a.accuracy)+' → '+pct(b.accuracy))}
+    ${pair('AUROC',a.auc.toFixed(4)+' → '+b.auc.toFixed(4))}
+    ${pair('Recall at 60 points',pct(a.alertRecall)+' → '+pct(b.alertRecall))}
+    <p>Accuracy counts correct yes and no predictions at a 50% cutoff. The app uses a stricter 60-point alert threshold. The blend got five extra cases right at 50%, but caught fewer simulated events at the alert threshold.</p>
+    <p>These scores describe an artificial scenario. They cannot establish whether a person will fall.</p>`);
+}
 function insights(){
-  return grid(reasons(),card('Inside the model',`<p>54 shallow decision trees estimate whether a simulated check-in occurs in the next five minutes. They use pulse deviation, tilt, motion, light, bed exit and door state.</p>
-  <p>Scores under 25 indicate normal activity, 25–59 increased attention, and 60+ a recommended check-in. Manual SOS and simulated fall events bypass scoring.</p>
-  <small>Held-out synthetic profiles</small>
-  ${Object.entries(model.metrics).map(([k,v])=>pair(k,v[0]+' AUROC')).join('')}
-  <p>160 simulated profiles for training, 40 for testing. These results cannot establish real fall risk.</p>`));
+  const {parts,score}=predict(state);
+  const points=v=>(100*v).toFixed(1)+' / 100';
+  return grid(reasons(),card('How this score was calculated',
+    pair('Logistic estimate',points(parts.logistic))+pair('Tree estimate',points(parts.trees))+
+    pair('Weighted result',score+' / 100')+modelSummary()))+
+    benchmarks();
+}
+function aboutPage(){
+  return '<div class="aboutPage">'+
+    card('Hazard-Anticipating Longitudinal Observer',`<p>HALO is a student project exploring how caregivers could combine a wearable and a room monitor to decide when to check in on an older adult. You can change fictional readings, compare scores and rehearse a response without connecting any devices.</p>
+    <p>Try a night-time bed exit, then turn on the simulated night-light. The difference shows how lighting affects the model while the wristband readings stay the same.</p>`)+
+    grid(card('01 · Safety wristband',`<p>A pulse dial represents heart rate. HALO compares it with a manually chosen baseline. A tilt switch shows wrist position. The SOS button can request a check-in at any score.</p>`),
+    card('02 · Room monitor',`<p>Movement, light, bed pressure and the door switch give context to wrist readings. Below 25% light, the room counts as dim. Temperature is displayed separately.</p>`))+
+    grid(card('03 · Five-minute model',modelSummary()),card('04 · Understanding an alert',`
+      ${pair('0–24','Normal activity')}${pair('25–59','Increased attention')}${pair('60–100','Check-in recommended')}
+      <p>Model Insights changes one reading at a time so you can explore which signals matter. A simulated fall or manual SOS also starts the 20-second timer independently of the score. Elder Mode provides a large “I’m OK” button.</p>
+      <p>These are demonstration thresholds. No caregiver or emergency service is contacted.</p>`))+
+    grid(card('Explore the dashboard',`<p>Heart Rate shows an example trace ending at your chosen pulse. Rhythm Ring compares a sample day with a usual day. The hotspot map groups fictional near-falls by room, time and lighting. The activity log records your own runs and acknowledgments.</p>
+    <p>The ring and map use separate sample histories. They do not feed the model.</p>`),
+    card('Privacy and limits',`<p>Python and scikit-learn train the model offline. JavaScript scores readings in your browser. No login server, camera, microphone or live sensor feed is involved.</p>
+    <p>Your name lasts for the tab session. Sign out to clear it and reset the demo. Reloading clears readings and alerts. The theme preference stays on this device.</p>
+    <p>Educational prototype only. Never rely on HALO for monitoring, diagnosis or emergency response.</p>`))+
+    benchmarks()+link(displayName?'lab':'home',displayName?'Open simulator':'Enter the demo')+'</div>';
 }
 function details(k){
   const s=state;
@@ -246,7 +282,7 @@ function setupLab(){
     const next={};
     fields.forEach(([k])=>next[k]=Number(form.elements[k].value));
     Object.keys(flags).forEach(k=>next[k]=form.elements[k].checked);
-    $('page').innerHTML='<div class="scan" role="status"><div class="orb">'+icon('rhythm')+'</div><h2>Combining sensor readings</h2><p>54 trees · Five-minute check-in model</p></div>';
+    $('page').innerHTML='<div class="scan" role="status"><div class="orb">'+icon('rhythm')+'</div><h2>Combining sensor readings</h2><p>Logistic regression + boosted trees · Five-minute estimate</p></div>';
     const result=predict(next);
     timer=setTimeout(()=>{
       previous=predict(state).score;
@@ -279,7 +315,7 @@ function tick(){
   }
 }
 const info={
-  about:['How HALO works','HALO stands for Hazard-Anticipating Longitudinal Observer. This student prototype pairs a simulated wristband with a room monitor. Explore the sample day, then test how changing the light or movement changes the score.','Your device clock sets the greeting. The demo name lasts for this tab. Sign out to erase it. The theme preference stays on this device. Reloading resets demo readings and activity.'],
+  about:aboutPage,
   terms:['Using the demo','Use this educational prototype with fictional inputs. Keep real patient details out of the simulator. It provides no monitoring service or emergency response.','The demo can change or be interrupted. Refreshing clears the active session, including any pending countdown.'],
   disclaimer:['Simulation limits','HALO has no live sensor connection. Its examples and training data are synthetic. Scores are not clinical assessments or validated predictions of falls.','Do not rely on this website for medical decisions, emergency alerts or supervision. The SOS and check-in controls only update the demo.'],
   copyright:['© '+new Date().getFullYear()+' HALO project contributors','Original code, interface and landscape artwork are credited to the HALO project contributors. Third-party tools and libraries remain subject to their own licenses.','For reuse questions, contact the project maintainers.']
@@ -299,6 +335,7 @@ alert:'A simulated fall event or manual wristband SOS starts a 20-second acknowl
 lab:'Choose a preset or adjust the wristband pulse, tilt and SOS plus room motion, light, bed exit and door readings. Run the model to see the forecast, or select Simulated fall to test the separate alert flow.'
 };
 function content(){
+  if(route==='about')return aboutPage();
   if(Object.hasOwn(info,route)){
     const [name,a,b]=info[route];
     return card(name,'<p>'+a+'</p><p>'+b+'</p>'+link('home','Return to overview'));
@@ -342,4 +379,5 @@ function draw(){
 window.onhashchange=draw;
 draw();
 setInterval(tick,1000);
+
 

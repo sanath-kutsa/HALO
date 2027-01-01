@@ -6,6 +6,8 @@ from sklearn.ensemble import GradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score, brier_score_loss, average_precision_score
 from sklearn.model_selection import GroupShuffleSplit
+from sklearn.metrics import accuracy_score, recall_score
+from sklearn.model_selection import GroupKFold
 
 
 def simulate(seed=42):
@@ -41,30 +43,59 @@ def tree_data(tree, node=0):
             tree_data(tree, tree.children_right[node])]
 
 
+
+
+def features(x):
+    """Scale pulse, add a bend in its curve and all pairwise interactions."""
+    z = x.copy()
+    z[:, 0] = np.minimum(z[:, 0]/30, 1.4)
+    return np.column_stack([z, np.maximum(z[:, 0]-.35, 0),
+                            np.maximum(z[:, 0]-1, 0)] +
+                           [z[:, i]*z[:, j] for i in range(6) for j in range(i+1, 6)])
+
+
+def fit(x, y):
+    trees = GradientBoostingClassifier(n_estimators=54, learning_rate=.09,
+                                       max_depth=3, min_samples_leaf=80, random_state=42)
+    linear = LogisticRegression(C=.5, max_iter=500, tol=1e-7)
+    return trees.fit(x, y), linear.fit(features(x), y)
+
+
+def outputs(models, x):
+    a, b = models
+    return a.predict_proba(x)[:, 1], b.predict_proba(features(x))[:, 1]
+
+
+def report(y, p):
+    return dict(accuracy=accuracy_score(y, p >= .5), auc=roc_auc_score(y, p),
+                ap=average_precision_score(y, p), brier=brier_score_loss(y, p),
+                alertRecall=recall_score(y, p >= .595))
+
+
 if __name__ == '__main__':
     x, y, group = simulate()
     train, test = next(GroupShuffleSplit(n_splits=1, test_size=.2, random_state=42)
                        .split(x, y, group))
     assert not set(group[train]) & set(group[test])
-    metrics = {}
-    for name, cols, clf in [
-        ('Band only', 2, LogisticRegression()),
-        ('Combined logistic', 6, LogisticRegression()),
-        ('Combined boosted trees', 6, GradientBoostingClassifier(
-            n_estimators=54, learning_rate=.09, max_depth=3,
-            min_samples_leaf=80, random_state=42))
-    ]:
-        clf.fit(x[train, :cols], y[train])
-        p = clf.predict_proba(x[test, :cols])[:, 1]
-        metrics[name] = [round(float(fn(y[test], p)), 3) for fn in
-                         (roc_auc_score, average_precision_score, brier_score_loss)]
+    a, b = np.zeros(len(train)), np.zeros(len(train))
+    for tr, val in GroupKFold(4).split(x[train], y[train], group[train]):
+        a[val], b[val] = outputs(fit(x[train[tr]], y[train[tr]]), x[train[val]])
+    candidates = [0, .25, .5, .75, 1]
+    scores = {w:report(y[train], a*(1-w)+b*w) for w in candidates}
+    print('CV', scores, flush=True)
+    weight = min(candidates, key=lambda w:scores[w]['brier'])
+    models = fit(x[train], y[train])
+    a, b = outputs(models, x[test])
+    p = a*(1-weight)+b*weight
+    metrics = {'Original':report(y[test], a), 'Updated':report(y[test], p)}
+    print(weight, metrics, 'prevalence', y[test].mean())
+    clf, linear = models
     prior = y[train].mean()
     data = dict(bias=float(np.log(prior/(1-prior))), rate=clf.learning_rate,
                 trees=[tree_data(t.tree_) for t in clf.estimators_[:, 0]],
-                metrics=metrics)
-    print(metrics)
+                metrics=metrics, weight=weight, intercept=linear.intercept_[0],
+                coef=linear.coef_[0].tolist())
     Path(__file__).with_name('model.js').write_text('const model = '+json.dumps(data)+';\n')
-    # Independent fixture for checking JS inference against scikit-learn.
     rows = np.arange(0, len(test), 125)
     fixture = list(zip(x[test[rows]].tolist(), p[rows].tolist()))
     Path(__file__).with_name('parity.json').write_text(json.dumps(fixture))
