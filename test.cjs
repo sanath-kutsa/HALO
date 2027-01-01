@@ -21,6 +21,8 @@ for(const [name,status] of [
   form.onsubmit({preventDefault(){}});
   console.log(name,nodes.score.textContent,nodes.status.textContent);
   assert.equal(nodes.status.textContent,status);
+  assert.equal(nodes.hero.className.includes("night"),name==="Night bed exit");
+  assert.equal(nodes.hero.className.includes("alert"),name!=="Usual activity");
   ctx.explain();
   assert.match(nodes.panel.innerHTML,/logistic regression/i);
   ctx.historyView();
@@ -30,3 +32,4 @@ nodes.period.value='15';
 nodes.period.onchange();
 assert.match(nodes.plot.innerHTML,/15 min/);
 assert.doesNotMatch(nodes.plot.innerHTML,/NaN/);
+

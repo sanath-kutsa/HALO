@@ -82,11 +82,11 @@ function chart(){
     path+=` C${mid} ${y(data[i])} ${mid} ${y(v)} ${(i+1)*500/n} ${y(v)}`;
   });
   $('plot').innerHTML=`<svg viewBox="-5 0 515 155" preserveAspectRatio="none" role="img" aria-label="Example pulse history, range ${Math.min(...data)} to ${Math.max(...data)} bpm">
-    <defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="#00b697" stop-opacity=".28"/><stop offset="1" stop-color="#00b697" stop-opacity="0"/></linearGradient></defs>
-    <path d="M0 20H500M0 65H500M0 110H500" stroke="#dcebea" stroke-dasharray="4"/>
+    <defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="#ff987d" stop-opacity=".28"/><stop offset="1" stop-color="#ff987d" stop-opacity="0"/></linearGradient></defs>
+    <path d="M0 20H500M0 65H500M0 110H500" stroke="#45425d" stroke-dasharray="4"/>
     <path d="${path} L500 155H0Z" fill="url(#fade)"/>
-    <path d="${path}" fill="none" stroke="#00a68e" stroke-width="3"/>
-    <circle cx="500" cy="${y(state.pulse)}" r="6" fill="teal" stroke="#b3f6de" stroke-width="3"/></svg>
+    <path d="${path}" fill="none" stroke="#ffa58c" stroke-width="3"/>
+    <circle cx="500" cy="${y(state.pulse)}" r="6" fill="#ffac90" stroke="#ffe2d6" stroke-width="3"/></svg>
     <div class="ticks"><span>−${n} min</span><span>−${n*2/3} min</span><span>−${n/3} min</span><span>Now</span></div>`;
 }
 function device(name,path,lines){
@@ -95,7 +95,8 @@ function device(name,path,lines){
 function render(source){
   const s=state,{score,terms}=predict(s);
   $('score').textContent=score;
-  document.querySelector('.ring').style.background=`conic-gradient(#73ffcf ${score}%,#ffffff35 0)`;
+  $('hero').className = [s.light < 25 ? 'night' : '', s.sos || score >= 60 ? 'alert' : score >= 25 ? 'review' : ''].join(' ');
+  document.querySelector('.ring').style.background=`conic-gradient(var(--signal) ${score}%,#ffffff25 0)`;
   $('status').textContent=s.sos?'SOS activated':score>=60?'Check-in alert':score>=25?'Review readings':'Routine activity';
   $('summary').textContent=s.sos?'Manual SOS overrides the model. Demo only.':
     score<25?'Low check-in score across both devices.':terms.slice(0,2).map(t=>t.name).join(' · ');
@@ -109,7 +110,6 @@ function render(source){
   record(source+' · '+$('status').textContent+' · '+score+'/100');
   $('recent').innerHTML=activities.slice(0,3).join('');
 }
-$('waves').innerHTML=Array.from({length:44},(_,i)=>
-  `<path d="M350 270 C670 ${280-i*4} 730 ${-140+i*8} 900 ${95+i*3} S1100 ${90-i*5} 1200 50" fill="none" stroke="#86ffda" opacity=".34"/>`).join('');
 $('period').onchange=chart;
 render('Usual activity');
+

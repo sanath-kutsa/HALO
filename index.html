@@ -9,26 +9,28 @@
 <button class="active" onclick="scrollTo(0,0)">Overview</button>
 <button onclick="historyView()">Activity log</button>
 <button onclick="explain()">Model insights</button>
-<span class="avatar">RK</span>
+<span class="avatar">R</span>
 </nav></header>
 <main>
-<div class="row"><div><small>CAREGIVER DASHBOARD</small><h1>Ravi’s overview</h1></div>
-<button class="primary" onclick="controls()">☷ &nbsp; Simulator</button></div>
+<div class="row"><div><small>CARE DASHBOARD</small><h1>Ravi’s overview</h1></div>
+<button class="primary" onclick="controls()"><svg width="18" height="18" viewBox="0 0 20 20" stroke="currentColor" fill="none" stroke-width="1.7"><path d="M1 6H5M9 6H19M1 14H11M15 14H19"/><circle cx="7" cy="6" r="2"/><circle cx="13" cy="14" r="2"/></svg> Simulator</button></div>
 <section id="hero">
-<svg id="waves" viewBox="0 0 1100 240" preserveAspectRatio="none" aria-hidden="true"></svg>
-<div class="ring"><div><b id="score"></b>/ 100</div></div>
-<div class="copy"><span>● &nbsp; SIMULATION</span><h2 id="status"></h2>
-<div id="summary"></div><button onclick="explain()">Why this score? &nbsp; →</button></div>
+<div class="scene" aria-hidden="true"></div>
+<div class="ring"><div><b id="score"></b><small>OUT OF 100</small></div></div>
+<div class="copy" aria-live="polite"><span>Check-in score</span><h2 id="status"></h2>
+<div id="summary"></div><button onclick="explain()">Why this score? &nbsp; ↗</button></div>
+<span class="badge">Simulation</span>
 </section>
 <div class="grid">
-<article><div class="row"><h3>Heart rate</h3><select aria-label="Chart window" id="period"><option value="60">Last hour</option><option value="15">Last 15 min</option></select></div>
+<article><div class="row"><h3><em aria-hidden="true">♥</em> Heart rate</h3><select aria-label="Chart window" id="period"><option value="60">Last hour</option><option value="15">Last 15 min</option></select></div>
 <p><b id="bpm"></b> bpm &nbsp; · &nbsp; <span id="base"></span></p>
 <div id="plot"></div></article>
-<article><h3>Device readings</h3><div id="devices"></div></article>
+<article><h3>Your devices</h3><div id="devices"></div></article>
 </div>
 <article><div class="row"><h3>Recent activity</h3><button onclick="historyView()">View all →</button></div><div id="recent"></div></article>
 <footer>Synthetic data only · No live monitoring or emergency notifications · Educational prototype</footer>
 </main>
-<dialog id="modal"><button class="close" aria-label="Close" onclick="this.parentNode.close()">×</button><div id="panel"></div></dialog>
+<dialog aria-label="Dashboard details" id="modal"><button class="close" aria-label="Close" onclick="this.parentNode.close()">×</button><div id="panel"></div></dialog>
 <script src="model.js"></script><script src="app.js"></script>
 </html>
+
