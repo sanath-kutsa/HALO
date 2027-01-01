@@ -6,18 +6,32 @@ const nodes = {};
 const input = new Proxy({}, {get:(obj,k)=>obj[k]??={}});
 function node(id){
   return nodes[id]??={value:id==='period'?'60':'17',selectedIndex:0,
-    focus(){}, setAttribute(){}, parentNode:{setAttribute(){}}, elements:input,
+    setCustomValidity(msg){this.error=msg},reportValidity(){},focus(){}, setAttribute(){}, parentNode:{setAttribute(){}}, elements:input,
     querySelectorAll(){return []},innerHTML:''};
 }
 const document={querySelectorAll(){return []},documentElement:{dataset:{}},getElementById(id){
-  return ['page','links','theme'].includes(id)||node('page').innerHTML.includes('id="'+id+'"')?node(id):null;
+  return ['page','links','theme','logout'].includes(id)||node('page').innerHTML.includes('id="'+id+'"')?node(id):null;
 }};
 let pending;
-const ctx=vm.createContext({document,window:{},location:{hash:'#home'},scrollTo(){},
+const saved=new Map();
+const ctx=vm.createContext({sessionStorage:{getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v),removeItem:k=>saved.delete(k)},document,window:{},location:{hash:'#home'},scrollTo(){},
   localStorage:{getItem(){},setItem(){}},matchMedia:()=>({matches:false}),
   setInterval(){},setTimeout(fn){pending=fn},clearTimeout(){pending=null}});
 const run=code=>vm.runInContext(code,ctx);
 for(const f of ['model.js','engine.js','app.js'])run(fs.readFileSync(f,'utf8'));
+assert.match(nodes.page.innerHTML,/Open dashboard/);
+function enter(value){
+  node('nickname').value=value;
+  node('nickname').oninput();
+  node('enter').onsubmit({preventDefault(){}});
+}
+enter('    ');
+assert.ok(nodes.nickname.error);
+assert.equal(saved.size,0);
+enter('  Sanath  ');
+assert.match(nodes.greet.textContent,/, Sanath$/);
+assert.equal(saved.get('halo-name'),'Sanath');
+assert.equal(nodes.links.hidden,false);
 for(const [x,p] of require('./parity.json'))assert.ok(Math.abs(ctx.probability(x)-p)<1e-7);
 assert.deepEqual([8,14,22].map(ctx.greeting),['Good morning','Good afternoon','Good evening']);
 function visit(route){
@@ -55,3 +69,16 @@ assert.equal(nodes.r2.textContent,2);
 visit('rhythm');nodes.hour.value='2';ctx.compareHour();assert.match(nodes.compare.innerHTML,/16 min/);
 visit('pulse');nodes.period.value='15';ctx.chart();assert.match(nodes.plot.innerHTML,/15 min/);
 console.log('Passed',run('Object.keys(titles).length'),'routes in both themes, 64 parity cases, greetings, scenarios, alerts, map, rhythm and pulse.');
+
+
+nodes.logout.onclick();
+assert.equal(saved.size,0);
+assert.equal(nodes.links.hidden,true);
+assert.match(nodes.page.innerHTML,/Open dashboard/);
+assert.equal(run('log.length'),1);
+assert.equal(run('alertState'),'');
+ctx.location.hash='#home';
+enter('<b>Ravi</b>');
+assert.ok(nodes.greet.textContent.endsWith('<b>Ravi</b>'));
+assert.ok(!nodes.page.innerHTML.includes('<b>Ravi</b>'));
+console.log('Demo sign-in, whitespace, session reset and literal text checks passed.');

@@ -1,6 +1,6 @@
 # HALO · Hazard-Anticipating Longitudinal Observer
 
-A static, offline-friendly caregiver dashboard for a fictional resident, Ravi. Open **index.html** directly or use VS Code Live Server. No API key, database or Python runtime is needed to use the demo.
+A static, offline-friendly caregiver dashboard with fictional readings. Enter a display name to start. This personalizes the greeting without creating an account. Sign out resets the tab session. Open **index.html** directly or use VS Code Live Server. No API key, database or Python runtime is needed to use the demo.
 
 ## Try it
 
@@ -36,3 +36,4 @@ Seed 42 produces 40,000 synthetic episodes with 200 profile IDs. Group splitting
 | Combined gradient boosting | 0.795 | 0.582 | 0.151 |
 
 The generator explicitly favors room signals and interactions. Results demonstrate recovery of that simulated structure only. This target differs from the earlier snapshot classifier. Real forecasting research requires independent, consented longitudinal recordings with labeled outcomes and evaluation across unseen people.
+

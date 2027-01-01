@@ -96,12 +96,72 @@ function pulse(){
 function device(k,lines){
   return `<a class="device" href="#${k}"><span class="icon">${icon(k)}</span><div><strong>${titles[k]} ↗</strong>${lines}</div></a>`;
 }
+let displayName='';
+try {displayName=(sessionStorage.getItem('halo-name')||'').trim().slice(0,48)} catch {}
+function welcome(){
+  document.title='Welcome · HALO';
+  $('page').innerHTML=`<div class="welcome">
+    <div class="panorama" aria-hidden="true"><div class="comet"></div><div class="stars"></div></div>
+    <form id="enter">
+      <small>Interactive demo</small>
+      <h1>Welcome to <span>HALO</span></h1>
+      <p>Explore a day of wristband and room readings, or try a simulated fall alert.</p>
+      <label for="nickname">What should we call you?</label>
+      <input id="nickname" placeholder="Your name" required maxlength="48" autocomplete="off" dir="auto" aria-describedby="hint">
+      <button class="primary">Open dashboard <span>→</span></button>
+      <p id="hint">A nickname is fine. No account needed. Your name stays in this tab.</p>
+    </form></div>`;
+  const field=$('nickname');
+  field.oninput=()=>field.setCustomValidity('');
+  $('enter').onsubmit=e=>{
+    e.preventDefault();
+    const value=field.value.trim();
+    if(!value){
+      field.setCustomValidity('Enter a name to continue.');
+      field.reportValidity();
+      return;
+    }
+    displayName=value;
+    try {sessionStorage.setItem('halo-name',value)} catch {}
+    draw();
+  };
+  scrollTo(0,0);
+}
+function signOut(){
+  clearTimeout(timer);
+  try {sessionStorage.removeItem('halo-name')} catch {}
+  displayName='';
+  state={...normal};
+  log.length=0;
+  previous=null;
+  selectedRoom=0;
+  deadline=0;
+  alertState='';
+  record('Demo session started');
+  if(location.hash!=='#home')location.hash='home';
+  draw();
+}
+$('logout').onclick=signOut;
+
+function shortcuts(){
+  const items=[
+    ['rhythm','24-hour comparison','<circle cx="32" cy="32" r="26" stroke-dasharray="3 4"/><circle cx="32" cy="32" r="17" stroke-dasharray="68 12" stroke-width="6"/>'],
+    ['map',incidents.length+' sample events','<path d="M6 14L24 7L42 14L58 7V50L42 57L24 50L6 57ZM24 7V50M42 14V57"/><circle cx="34" cy="30" r="8" fill="currentColor"/>'],
+    ['insights',predict(state).score+'/100 check-in score','<path d="M9 50V38M21 50V24M33 50V31M45 50V12M57 50V19" stroke-width="7"/>'],
+    ['elder','Large controls','<path d="M32 55C3 36 1 21 12 13Q22 6 32 18Q42 6 52 13C63 21 61 36 32 55Z"/><path d="M15 31H25L30 23L36 40L41 31H49"/>'],
+    ['alert',alertState==='pending'?'Awaiting response':alertState==='elapsed'?'Time expired':'20-second demo','<path d="M9 47H55L49 37V26A17 17 0 0 0 15 26V37ZM25 53Q32 63 39 53M32 20V30M32 36V37"/>']
+  ];
+  return '<div class="deck">'+items.map(([k,detail,art])=>
+    `<a href="#${k}"><svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${art}</svg>
+    <strong>${titles[k]}</strong><span>${detail}</span></a>`).join('')+'</div>';
+}
+
 function overview(){
   const s=state;
   return hero()+grid(pulse(),card('Your devices',
     device('band',`${s.pulse} bpm · ${s.tilt?'Tilt detected':'No tilt'} · SOS ${s.sos?'on':'idle'}`)+
     device('room',`${s.temp}°C · ${s.light}% light · ${s.motion?'Motion':'Still'}<br>${s.exit?'Bed exit':'No bed exit'} · Door ${s.door?'open':'closed'}`)))+
-    '<div class="shortcuts">'+['rhythm','map','insights','elder','alert'].map(k=>link(k,icon(icons[k]?k:k==='elder'?'sun':'lab')+titles[k])).join('')+'</div>'+
+    shortcuts()+
     card('Recent activity',events(3)+link('activity','All events'));
 }
 function reasons(){
@@ -214,12 +274,12 @@ function tick(){
   if($('count')) $('count').textContent=alertState==='pending'?(state.fall?'Possible fall detected':state.sos?'SOS':'Check-in recommended')+' · '+remaining+'s':
     alertState==='elapsed'?'Demo alert elapsed':alertState==='resolved'?'Check-in acknowledged':'No active check-in';
   if($('greet')) {
-    const text=greeting(new Date().getHours())+', Ravi';
+    const text=greeting(new Date().getHours())+', '+displayName;
     if($('greet').textContent!==text)$('greet').textContent=text;
   }
 }
 const info={
-  about:['How HALO works','HALO stands for Hazard-Anticipating Longitudinal Observer. This student prototype pairs a simulated wristband with a room monitor. Explore the sample day, then test how changing the light or movement changes the score.','Your device clock sets the greeting. Only the theme preference is saved locally. Reloading resets demo readings and activity.'],
+  about:['How HALO works','HALO stands for Hazard-Anticipating Longitudinal Observer. This student prototype pairs a simulated wristband with a room monitor. Explore the sample day, then test how changing the light or movement changes the score.','Your device clock sets the greeting. The demo name lasts for this tab. Sign out to erase it. The theme preference stays on this device. Reloading resets demo readings and activity.'],
   terms:['Using the demo','Use this educational prototype with fictional inputs. Keep real patient details out of the simulator. It provides no monitoring service or emergency response.','The demo can change or be interrupted. Refreshing clears the active session, including any pending countdown.'],
   disclaimer:['Simulation limits','HALO has no live sensor connection. Its examples and training data are synthetic. Scores are not clinical assessments or validated predictions of falls.','Do not rely on this website for medical decisions, emergency alerts or supervision. The SOS and check-in controls only update the demo.'],
   copyright:['© '+new Date().getFullYear()+' HALO project contributors','Original code, interface and landscape artwork are credited to the HALO project contributors. Third-party tools and libraries remain subject to their own licenses.','For reuse questions, contact the project maintainers.']
@@ -260,6 +320,9 @@ function draw(){
   clearTimeout(timer);
   const key=location.hash.slice(1);
   route=Object.hasOwn(titles,key)?key:'home';
+  $('logout').hidden=!displayName;
+  $('links').hidden=!displayName;
+  if(!displayName&&!Object.hasOwn(info,route))return welcome();
   document.title=titles[route]+' · HALO';
   $('links').innerHTML=['home','rhythm','map','activity','lab'].map((k,i)=>
     `<a href="#${k}" class="${route===k?'active':''}">${icon(k)}${['Home','Rhythm','Map','Activity','Simulator'][i]}</a>`).join('');
@@ -267,7 +330,7 @@ function draw(){
     '<a href="#home">← Overview</a><h1>'+titles[route]+'</h1>';
   $('page').innerHTML='<div class="row heading"><div>'+heading+'</div>'+
     (route==='lab'||route==='elder'?'':link('lab','Simulator','primary'))+'</div>'+
-    (['pending','elapsed'].includes(alertState)&&!['alert','elder'].includes(route)?link('alert','Review demo alert','notice'):'')+ (featureGuide[route]?card('How it works','<p>'+featureGuide[route]+'</p>'):'')+content();
+    (['pending','elapsed'].includes(alertState)&&!['alert','elder'].includes(route)?link('alert','Review demo alert','notice'):'')+ (featureGuide[route]?'<details class="guide" '+(route==='lab'?'open':'')+'><summary>How it works</summary><p>'+featureGuide[route]+'</p></details>':'')+content();
   if($('period')){$('period').onchange=chart;chart()}
   if(route==='lab')setupLab();
   document.querySelectorAll('#links a').forEach(a=>{if(a.classList.contains('active'))a.setAttribute('aria-current','page')});
@@ -279,3 +342,4 @@ function draw(){
 window.onhashchange=draw;
 draw();
 setInterval(tick,1000);
+
