@@ -1,11 +1,12 @@
 const $ = id => document.getElementById(id);
-const normal = {pulse:76, baseline:70, temp:24, light:72, motion:true, tilt:false, exit:false, door:false, sos:false};
+const normal = {pulse:76, baseline:70, temp:24, light:72, motion:true, tilt:false, exit:false, door:false, sos:false,fall:false};
 let state = {...normal};
 const presets = {
   'Usual activity':normal,
   'Night bed exit':{...normal,exit:true,light:9,pulse:88},
   'Tilt and stillness':{...normal,tilt:true,motion:false,pulse:104},
-  'SOS button':{...normal,sos:true}
+  'SOS button':{...normal,sos:true},
+  'Simulated fall':{...normal,fall:true,tilt:true,motion:false,pulse:104}
 };
 function chart(){
   const n=Number($('period').value);
@@ -30,9 +31,9 @@ function chart(){
     <circle cx="500" cy="${y(state.pulse)}" r="6" fill="#ffac90" stroke="#ffe2d6" stroke-width="3"/></svg>
     <div class="ticks"><span>−${n} min</span><span>−${n*2/3} min</span><span>−${n/3} min</span><span>Now</span></div>`;
 }
-const titles={home:'Overview',weather:'Stability weather',rhythm:'Rhythm ring',map:'Home hotspots',
+const titles={home:'Overview',weather:'Stability forecast',rhythm:'Rhythm ring',map:'Home hotspots',
   activity:'Activity log',insights:'Model insights',lab:'Simulator',band:'Safety wristband',
-  room:'Room monitor',pulse:'Heart rate',elder:'Elder mode',alert:'Check-in',about:'About HALO',
+  room:'Room monitor',pulse:'Heart rate',elder:'Elder mode',alert:'Fall alert',about:'About HALO',
   terms:'Terms & conditions',disclaimer:'Disclaimer',copyright:'Copyright'};
 const icons={
   home:'M3 10L12 3L21 10V21H15V14H9V21H3Z',
@@ -80,10 +81,10 @@ function weatherArt(level) {
 }
 function hero(){
   const {score,level}=predict(state);
-  return `<section class="hero ${state.light<25?'night':''} ${state.sos||level===2?'alert':level?'review':''}">
+  return `<section class="hero ${state.light<25?'night':''} ${state.fall||state.sos||level===2?'alert':level?'review':''}">
    <div class="scene" aria-hidden="true">${weatherArt(level)}</div>
    <div class="ring" style="--score:${score}%"><div><b>${score}</b><small>OUT OF 100</small></div></div>
-   <div class="copy"><span>Stability weather</span><h2>${state.sos?'Manual SOS':['Clear','Breezy','Stormy'][level]}</h2>
+   <div class="copy"><span>Stability forecast</span><h2>${state.fall?'Possible fall detected':state.sos?'Manual SOS':['Normal activity','Increased attention','Check-in recommended'][level]}</h2>
    <div>${state.sos?'SOS overrides the score.':['Routine activity','Review the readings','Check-in requested'][level]} · 5 min simulation</div>
    ${link(route==='home'?'weather':'insights','Why this score?')}</div>
    <span class="badge">Simulation</span></section>`;
@@ -100,7 +101,7 @@ function overview(){
   return hero()+grid(pulse(),card('Your devices',
     device('band',`${s.pulse} bpm · ${s.tilt?'Tilt detected':'No tilt'} · SOS ${s.sos?'on':'idle'}`)+
     device('room',`${s.temp}°C · ${s.light}% light · ${s.motion?'Motion':'Still'}<br>${s.exit?'Bed exit':'No bed exit'} · Door ${s.door?'open':'closed'}`)))+
-    '<div class="shortcuts">'+['rhythm','map','insights','elder'].map(k=>link(k,icon(icons[k]?k:k==='elder'?'sun':'lab')+titles[k])).join('')+'</div>'+
+    '<div class="shortcuts">'+['rhythm','map','insights','elder','alert'].map(k=>link(k,icon(icons[k]?k:k==='elder'?'sun':'lab')+titles[k])).join('')+'</div>'+
     card('Recent activity',events(3)+link('activity','All events'));
 }
 function reasons(){
@@ -112,7 +113,7 @@ function reasons(){
 }
 function insights(){
   return grid(reasons(),card('Inside the model',`<p>54 shallow decision trees estimate whether a simulated check-in occurs in the next five minutes. They use pulse deviation, tilt, motion, light, bed exit and door state.</p>
-  <p>Scores under 25 are clear, 25–59 are breezy and 60+ are stormy. Manual SOS bypasses scoring.</p>
+  <p>Scores under 25 indicate normal activity, 25–59 increased attention, and 60+ a recommended check-in. Manual SOS and simulated fall events bypass scoring.</p>
   <small>Held-out synthetic profiles</small>
   ${Object.entries(model.metrics).map(([k,v])=>pair(k,v[0]+' AUROC')).join('')}
   <p>160 simulated profiles for training, 40 for testing. These results cannot establish real fall risk.</p>`));
@@ -142,22 +143,24 @@ function compareHour(){
 const rooms=['Bedroom','Hall','Bathroom','Living room'];
 const incidents=[[0,2,8],[0,4,15],[1,8,55],[1,22,14],[2,3,16],[2,7,65],[2,23,10],[3,15,78]];
 function hotspots(){
-  return grid(card('Sample floor plan','<div class="floor">'+rooms.map((r,i)=>`<button onclick="roomInfo(${i})">${r}<b id="r${i}"></b></button>`).join('')+'</div>'),
-   card('Near-fall examples','<p>Fictional week of room events, separate from the single monitor. Select a room to see its events.</p><label>Filter <select id="filter"><option>All hours</option><option>Night</option><option>Dim light</option></select></label><div id="roomInfo"></div>'+link('room')));
+  return grid(card('Sample floor plan','<div class="floor">'+rooms.map((r,i)=>`<button onclick="roomInfo(${i})">${r}<b class="hotspot-circle" id="r${i}"></b></button>`).join('')+'</div>'),
+   card('Near-fall examples','<p>Circle size represents the number of fictional near-fall events. Larger circles mean more events. This sample floor plan is separate from the single monitor. Select a room to see its events.</p><label>Filter <select id="filter"><option>All hours</option><option>Night</option><option>Dim light</option></select></label><div id="roomInfo"></div>'+link('room')));
 }
 let selectedRoom=0;
 function roomInfo(i){
   selectedRoom=i;
   const rows=incidents.filter(([,h,l])=>[true,h<6||h>=18,l<25][$('filter').selectedIndex]);
   rooms.forEach((r,j)=>{
-    $('r'+j).textContent=rows.filter(row=>row[0]===j).length;
+    const count=rows.filter(row=>row[0]===j).length;
+    $('r'+j).textContent=count;
+    $('r'+j).setAttribute('style',`display:grid;place-items:center;margin:auto;width:${44+count*12}px;height:${44+count*12}px;border-radius:50%;background:${count?'#ffad9066':'#72e5c633'};border:2px solid ${count?'#ffad90':'#72e5c6'};font-size:24px;box-shadow:0 0 0 6px #ffad901c`);
     $('r'+j).parentNode.setAttribute('aria-pressed',i===j);
   });
   $('roomInfo').innerHTML='<h3>'+rooms[i]+'</h3>'+(rows.filter(row=>row[0]===i).map(([,h,l])=>pair(h+':00',l+'% light')).join('')||'<p>No matching examples.</p>');
 }
 const fields=[['pulse','Pulse (bpm)',40,180],['baseline','Typical pulse (bpm)',50,110],
     ['temp','Room temperature (°C)',0,55],['light','Light level (%)',0,100]];
-const flags={motion:'Room motion',tilt:'Wrist tilted',exit:'Bed exit',door:'Door open',sos:'SOS pressed'};
+const flags={motion:'Room motion',tilt:'Wrist tilted',exit:'Bed exit',door:'Door open',sos:'SOS pressed',fall:'Simulated fall event'};
 function lab(){
   return `<form id="sim"><div class="shortcuts">${Object.keys(presets).map(k=>`<button type="button" data-preset="${k}">${k}</button>`).join('')}</div>`+
     grid(card('Adjust readings',fields.map(([k,n,min,max])=>`<label>${n}<input required name="${k}" type="number" min="${min}" max="${max}"></label>`).join('')+
@@ -189,14 +192,14 @@ function setupLab(){
       previous=predict(state).score;
       state=next;
       record(name+' · '+result.score+'/100'+(next.sos?' · Manual SOS':''));
-      alertState=next.sos||result.level===2?'pending':'';
+      alertState=next.fall||next.sos||result.level===2?'pending':'';
       deadline=Date.now()+20000;
       location.hash=alertState?'alert':'weather';
     },matchMedia('(prefers-reduced-motion: reduce)').matches?0:1450);
   };
 }
 function resolveAlert(){
-  alertState='resolved'; state.sos=false;
+  alertState='resolved'; state.sos=false; state.fall=false;
   record('Check-in acknowledged · I’m OK');
   draw();
 }
@@ -208,7 +211,7 @@ function tick(){
   if(alertState==='pending'&&remaining<=0){
     alertState='elapsed';record('Demo countdown ended · No messages sent');draw();return;
   }
-  if($('count')) $('count').textContent=alertState==='pending'?(state.sos?'SOS':'Check-in')+' · '+remaining+'s':
+  if($('count')) $('count').textContent=alertState==='pending'?(state.fall?'Possible fall detected':state.sos?'SOS':'Check-in recommended')+' · '+remaining+'s':
     alertState==='elapsed'?'Demo alert elapsed':alertState==='resolved'?'Check-in acknowledged':'No active check-in';
   if($('greet')) {
     const text=greeting(new Date().getHours())+', Ravi';
@@ -221,6 +224,20 @@ const info={
   disclaimer:['Simulation limits','HALO has no live sensor connection. Its examples and training data are synthetic. Scores are not clinical assessments or validated predictions of falls.','Do not rely on this website for medical decisions, emergency alerts or supervision. The SOS and check-in controls only update the demo.'],
   copyright:['© '+new Date().getFullYear()+' HALO project contributors','Original code, interface and landscape artwork are credited to the HALO project contributors. Third-party tools and libraries remain subject to their own licenses.','For reuse questions, contact the project maintainers.']
 };
+const featureGuide={
+home:'The wristband supplies pulse and tilt readings; the room monitor supplies movement, light, bed-exit and door context. The dashboard combines these simulated inputs.',
+weather:'The gradient boosting model combines wristband pulse and tilt with room motion, light, bed exit and door readings to estimate a simulated check-in event in the next five minutes.',
+rhythm:'The intended wristband tracks movement while room sensors record activity and transitions. The rings compare usual and sample hourly activity. This demo uses fictional history.',
+map:'The intended wristband flags instability events; room sensors provide room and lighting context. Circles show fictional event counts, not live location tracking.',
+pulse:'The wristband potentiometer represents pulse; the room monitor provides context but does not measure pulse. Earlier chart points are illustrative.',
+band:'The wristband tilt switch and pulse dial provide simulated body signals. SOS is a separate manual event. Room readings add context.',
+room:'The room monitor uses PIR motion, light, pressure and door inputs to complement wristband readings. Temperature is display-only.',
+insights:'The model combines both devices and changes one input at a time to explain differences in the simulated score.',
+activity:'This log records simulator runs and acknowledgments from the combined device workflow.',
+elder:'The intended wristband can request a check-in; the room monitor adds context. The large button acknowledges the demo alert.',
+alert:'A simulated fall event or manual wristband SOS starts a 20-second acknowledgment window. Room readings provide context. Tilt alone cannot confirm a fall; no real notifications are sent.',
+lab:'Choose a preset or adjust the wristband pulse, tilt and SOS plus room motion, light, bed exit and door readings. Run the model to see the forecast, or select Simulated fall to test the separate alert flow.'
+};
 function content(){
   if(Object.hasOwn(info,route)){
     const [name,a,b]=info[route];
@@ -228,7 +245,7 @@ function content(){
   }
   switch(route){
     case 'home':return overview();
-    case 'weather':return hero()+grid(reasons(),card('Five-minute outlook','<p>Clear, breezy and stormy describe increasing simulated check-in scores. This snapshot covers one forecast window.</p>'+link('insights','Explore model')+link('alert','Check-in status')));
+    case 'weather':return hero()+grid(reasons(),card('Five-minute outlook','<p>Normal activity, increased attention and check-in recommended describe increasing simulated check-in scores. This snapshot covers one forecast window.</p>'+link('insights','Explore model')+link('alert','Check-in status')));
     case 'rhythm':return rhythm();
     case 'map':return hotspots();
     case 'lab':return lab();
@@ -250,7 +267,7 @@ function draw(){
     '<a href="#home">← Overview</a><h1>'+titles[route]+'</h1>';
   $('page').innerHTML='<div class="row heading"><div>'+heading+'</div>'+
     (route==='lab'||route==='elder'?'':link('lab','Simulator','primary'))+'</div>'+
-    (['pending','elapsed'].includes(alertState)&&!['alert','elder'].includes(route)?link('alert','Review demo alert','notice'):'')+content();
+    (['pending','elapsed'].includes(alertState)&&!['alert','elder'].includes(route)?link('alert','Review demo alert','notice'):'')+ (featureGuide[route]?card('How it works','<p>'+featureGuide[route]+'</p>'):'')+content();
   if($('period')){$('period').onchange=chart;chart()}
   if(route==='lab')setupLab();
   document.querySelectorAll('#links a').forEach(a=>{if(a.classList.contains('active'))a.setAttribute('aria-current','page')});
